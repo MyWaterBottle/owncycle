@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id              String   @id @default(uuid())
+  name            String   @default("")
+  email           String   @unique
+  emailVerified   Boolean  @default(false)
+  image           String?
+  /// Reversible Viewer-only mode (ADR 0017). Never deletes periods: turning it
+  /// back on restores Home/History exactly as they were.
+  trackingEnabled Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  sessions      Session[]
+  accounts      Account[]
+  periods       Period[]
+  encryptionKey UserEncryptionKey?
+
+  sentInvitations            PartnerInvitation[]   @relation("SentPartnerInvitations")
+  acceptedInvitations        PartnerInvitation[]   @relation("AcceptedPartnerInvitations")
+  ownedPartnerRelationships  PartnerRelationship[] @relation("OwnedPartnerRelationships")
+  viewerPartnerRelationships PartnerRelationship[] @relation("ViewerPartnerRelationships")
+  auditEvents                AuditEvent[]
+  reminderPreferences        ReminderPreferences?
+  pushSubscriptions          PushSubscription[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(uuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model Period {
+  id                   String    @id @default(uuid())
+  userId               String
+  startDate            DateTime  @db.Date
+  endDate              DateTime? @db.Date
+  privateNoteEncrypted String?
+  includeLongGap       Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  days PeriodDay[]
+
+  @@index([userId, startDate])
+}
+
+model UserEncryptionKey {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  wrappedDek String
+  kekVersion String
+  createdAt  DateTime @default(now())
+  rotatedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum FlowLevel {
+  NO_FLOW
+  LIGHT
+  MEDIUM
+  HEAVY
+}
+
+model PeriodDay {
+  id        String     @id @default(uuid())
+  periodId  String
+  date      DateTime   @db.Date
+  flowLevel FlowLevel?
+  createdAt DateTime   @default(now())
+
+  period Period @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, date])
+}
+
+/// Single-use, expiring invite link. Only the SHA-256 hash of the token is
+/// stored, so a database leak cannot be replayed against /api/invites/accept.
+/// The CHECK constraints PartnerInvitation_no_self_accept and
+/// PartnerInvitation_not_accepted_and_revoked live only in raw SQL
+/// (migration 20261212235500_add_partner_invites): Prisma cannot express them,
+/// so no future migration may drop or shadow them.
+model PartnerInvitation {
+  id               String    @id @default(uuid())
+  ownerId          String
+  tokenHash        String    @unique
+  label            String?
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  owner        User                @relation("SentPartnerInvitations", fields: [ownerId], references: [id], onDelete: Cascade)
+  acceptedBy   User?               @relation("AcceptedPartnerInvitations", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  relationship PartnerRelationship?
+
+  @@index([ownerId, createdAt])
+}
+
+/// One active share per (owner, partner) pair. The CHECK
+/// PartnerRelationship_no_self_link and the partial unique index
+/// PartnerRelationship_active_owner_partner_key exist only in raw SQL
+/// (migration 20261212235500_add_partner_invites) and must be preserved across
+/// future migrations: together they keep duplicate and self links impossible
+/// even when two requests race past the service-layer checks.
+model PartnerRelationship {
+  id           String    @id @default(uuid())
+  ownerId      String
+  partnerId    String
+  invitationId String?   @unique
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+
+  owner      User               @relation("OwnedPartnerRelationships", fields: [ownerId], references: [id], onDelete: Cascade)
+  partner    User               @relation("ViewerPartnerRelationships", fields: [partnerId], references: [id], onDelete: Cascade)
+  invitation PartnerInvitation? @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  preferences SharingPreferences?
+
+  @@index([ownerId, revokedAt])
+  @@index([partnerId, revokedAt])
+}
+
+/// Per-viewer consent: one row per relationship, every toggle OFF by default.
+/// A revoked relationship keeps its row so the owner's history stays readable.
+model SharingPreferences {
+  id                    String   @id @default(uuid())
+  relationshipId        String   @unique
+  shareCycleTiming      Boolean  @default(false)
+  shareHeavyFlowHeadsUp Boolean  @default(false)
+  shareDetailView       Boolean  @default(false)
+  shareDetailDates      Boolean  @default(false)
+  shareDetailFlow       Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  relationship PartnerRelationship @relation(fields: [relationshipId], references: [id], onDelete: Cascade)
+}
+
+enum AuditAction {
+  INVITE_ACCEPTED
+  PREFERENCES_UPDATED
+  PARTNER_REVOKED
+  PARTNER_VIEWED_SUMMARY
+  PARTNER_VIEWED_DETAIL
+}
+
+/// Append-only SHA-256 hash chain over sharing events. `actorId` and
+/// `relationshipId` are immutable string snapshots rather than foreign keys:
+/// a relation with `onDelete: SetNull` would rewrite historical hash inputs.
+/// The CHECK constraints AuditEvent_sequence_positive, AuditEvent_hash_format
+/// and AuditEvent_prevHash_format live only in raw SQL (migration
+/// 20261213020000_add_sharing_preferences_and_audit_log); Prisma cannot express
+/// them, so no future migration may drop or shadow them.
+model AuditEvent {
+  id             String      @id @default(uuid())
+  ownerId        String
+  actorId        String
+  relationshipId String?
+  action         AuditAction
+  sequence       Int
+  prevHash       String
+  hash           String
+  createdAt      DateTime    @default(now())
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, sequence])
+  @@index([ownerId, createdAt])
+}
+
+/// Opt-in owner reminder settings (UX-4, ADR 0017). One row per user, created
+/// lazily on first save. The CHECK constraints
+/// ReminderPreferences_upcomingLeadDays_range and
+/// ReminderPreferences_preferredHourLocal_range live only in raw SQL
+/// (migration 20261213050000_add_push_subscriptions_and_reminders): Prisma
+/// cannot express them, so no future migration may drop or shadow them.
+/// The last*WindowKey columns are internal dedup markers (an estimated window
+/// edge as `YYYY-MM-DD`) that keep the hourly cron idempotent; they are never
+/// returned to the client.
+model ReminderPreferences {
+  id                    String   @id @default(uuid())
+  userId                String   @unique
+  enabled               Boolean  @default(false)
+  upcomingEnabled       Boolean  @default(true)
+  upcomingLeadDays      Int      @default(2)
+  lateEnabled           Boolean  @default(true)
+  showReminderDetails   Boolean  @default(false)
+  timezone              String   @default("UTC")
+  preferredHourLocal    Int      @default(12)
+  lastUpcomingWindowKey String?
+  lastLateWindowKey     String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One Web Push endpoint for one device. `endpoint` is globally unique so a
+/// browser that switches accounts re-associates its existing row instead of
+/// creating a duplicate. p256dh/auth are server-only and never leave the API.
+model PushSubscription {
+  id          String   @id @default(uuid())
+  userId      String
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  deviceLabel String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Persistent fixed-window rate-limit counter for Better Auth and sensitive
+/// API endpoints (ADR 0019). `key` stores an HMAC-SHA256 digest (never raw IPs
+/// or emails). The CHECK constraints RateLimitBucket_count_positive and
+/// RateLimitBucket_expires_after_start live only in raw SQL
+/// (migration 20261213060000_add_rate_limit_buckets) and must be preserved.
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}

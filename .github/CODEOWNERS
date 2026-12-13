@@ -1,0 +1,4 @@
+# Protect CI pipelines and security gates from silent PR modification.
+/.github/workflows/ @MyWaterBottle
+/scripts/security-check.mjs @MyWaterBottle
+/scripts/ai-security-review.mjs @MyWaterBottle

@@ -1,0 +1,31 @@
+name: Reminders cron
+
+on:
+  schedule:
+    # Hourly tick lets each user receive opted-in reminders around their own
+    # preferred local hour (default 12:00 PM) at $0 on Vercel Hobby.
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CRON_SECRET configuration
+        id: guard
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET repository secret is not configured yet; skipping."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger reminders dispatch
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://owncycle.brandondam.dev/api/cron/reminders
