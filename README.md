@@ -4,6 +4,10 @@ A private period tracker that keeps your health data yours — with optional, re
 
 **Live app:** [owncycle.brandondam.dev](https://owncycle.brandondam.dev)
 
+| Home | History | Sharing |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" alt="OwnCycle home screen" width="240" /> | <img src="docs/screenshots/history.png" alt="OwnCycle history screen" width="240" /> | <img src="docs/screenshots/sharing.png" alt="OwnCycle partner sharing screen" width="240" /> |
+
 ## Why OwnCycle
 
 Most period apps sell or share intimate health data, or force an all-or-nothing choice on privacy. OwnCycle is built to stay quiet, simple, and private by default — no ads, no tracking, no social feed, no bloated wellness noise.
