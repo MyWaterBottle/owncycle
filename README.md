@@ -24,6 +24,10 @@ Most period apps sell or share intimate health data, or force an all-or-nothing 
 
 OwnCycle encrypts private notes at rest on the server (not end-to-end) and never sells or shares your data. It is a personal tracker, not a medical or fertility device.
 
+## Tech stack
+
+Next.js · React · TypeScript · Tailwind CSS · Prisma · PostgreSQL · Better Auth · Vitest · GitHub Actions
+
 ## Run it locally
 
 ```bash
