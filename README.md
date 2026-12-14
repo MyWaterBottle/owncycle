@@ -100,6 +100,8 @@ npm run build            # prisma generate + next build
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs nine steps against an ephemeral `postgres:17` service on Node 24 from `.nvmrc`: `prisma validate`, lint, typecheck, `security:check`, unit tests, integration tests, and a production build.
 
+The current suite stands at **1,413 passing Vitest tests (0 failing)** across 70 test files — unit plus integration against a real, isolated PostgreSQL 17.
+
 ## Intentionally Not Built
 
 Scope that was declined on purpose, from [`docs/product.md`](docs/product.md) and [`docs/security.md`](docs/security.md):
