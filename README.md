@@ -26,7 +26,7 @@ OwnCycle encrypts private notes at rest on the server (not end-to-end) and never
 
 ## Tech stack
 
-Next.js · React · TypeScript · Tailwind CSS · Prisma · PostgreSQL · Better Auth · Vitest · GitHub Actions
+Next.js · React · TypeScript · Tailwind CSS · Prisma · PostgreSQL · Better Auth · Vitest · GitHub Actions · Vercel
 
 ## Run it locally
 
